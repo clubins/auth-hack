@@ -5,7 +5,7 @@
 # busybox wget can serve the compose healthcheck and ca-certificates can back
 # HTTPS JWKS fetches in deployed shapes.
 
-FROM golang:1.23-alpine AS build
+FROM golang:1.25-alpine AS build
 WORKDIR /src
 
 # Module downloads cache independently of source changes.

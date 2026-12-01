@@ -1,7 +1,9 @@
 // Package grants holds the renter venue-access grant domain of the auth
 // reference: time-bounded, revocable, single-venue read grants, a storage
-// interface, and an in-memory implementation. Postgres arrives in a later
-// task.
+// interface, and two implementations — MemStore (in-memory, local dev and
+// tests) and PgStore (Postgres-backed, persists across restarts). Both
+// must honor the identical Store contract; the behavior suite runs
+// against both.
 //
 // A grant is immutable after creation except for revocation. Whether it is
 // still honored is decided at use time: Resolve compares the caller's clock

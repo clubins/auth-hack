@@ -10,6 +10,10 @@
 //	JWKS_CACHE_TTL  how long fetched signing keys stay cached (default 1h)
 //	GRANT_MIN_TTL   shortest renter-grant lifetime (default 8h)
 //	GRANT_MAX_TTL   longest renter-grant lifetime (default 24h)
+//	DATABASE_URL    Postgres DSN for the API's own stores (venues,
+//	                readings, grants). Unset keeps the in-memory stores;
+//	                set, the API migrates its own schema on boot and
+//	                persists across restarts.
 package config
 
 import (
@@ -71,6 +75,12 @@ type Config struct {
 	GrantMinTTL time.Duration
 	// GrantMaxTTL is the longest renter-grant lifetime the API accepts.
 	GrantMaxTTL time.Duration
+	// DatabaseURL is the Postgres DSN for the API's own stores (venues,
+	// readings, grants) in the database pgdb owns. Empty keeps the
+	// in-memory stores: they remain the default so local development and
+	// every existing test environment boot without a database. Never the
+	// Logto database — that stays Logto's alone.
+	DatabaseURL string
 }
 
 // FromEnv parses the process environment.
@@ -149,6 +159,11 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 			cfg.GrantMaxTTL = ttl
 		}
 	}
+	// DATABASE_URL stays empty unless set: in-memory stores are the default.
+	if raw, ok := lookup("DATABASE_URL"); ok && strings.TrimSpace(raw) != "" {
+		cfg.DatabaseURL = strings.TrimSpace(raw)
+	}
+
 	if cfg.GrantMinTTL > cfg.GrantMaxTTL {
 		problems = append(problems, fmt.Errorf("GRANT_MIN_TTL: %s exceeds GRANT_MAX_TTL %s", cfg.GrantMinTTL, cfg.GrantMaxTTL))
 	}
