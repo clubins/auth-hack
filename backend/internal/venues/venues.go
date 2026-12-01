@@ -1,6 +1,8 @@
 // Package venues holds the representative venues domain of the auth
-// reference: venue records, a storage interface, and an in-memory
-// implementation. Postgres arrives in a later task.
+// reference: venue records, a storage interface, and two implementations —
+// MemStore (in-memory, local dev and tests) and PgStore (Postgres-backed,
+// persists across restarts). Both must honor the identical Store
+// contract.
 package venues
 
 import (

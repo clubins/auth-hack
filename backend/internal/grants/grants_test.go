@@ -3,21 +3,39 @@ package grants
 import (
 	"context"
 	"errors"
+	"os"
 	"regexp"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/clubins/auth-hack/backend/internal/pgdb"
 )
 
 // base is the fixed clock every service test runs on.
 var base = time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+
+// newBehaviorStore returns the Store the behavior suite runs against: the
+// in-memory store by default, the Postgres-backed store when
+// TEST_POSTGRES_DSN is set (CI sets it; see .github/workflows/backend.yml
+// — the pattern mirrors the sibling repos' service-container convention).
+// Running the same assertions against both backends is the point: the
+// Postgres store must honor the identical Store contract, and a down
+// database fails CI loudly instead of silently skipping.
+func newBehaviorStore(t *testing.T) Store {
+	t.Helper()
+	if dsn := os.Getenv("TEST_POSTGRES_DSN"); dsn != "" {
+		return NewPgStore(pgdb.NewTestDB(t).Pool)
+	}
+	return NewMemStore()
+}
 
 type stubPrincipal struct{ sub string }
 
 func (p stubPrincipal) Subject() string { return p.sub }
 
 func TestServiceCreateTTLBounds(t *testing.T) {
-	svc := NewService(NewMemStore())
+	svc := NewService(newBehaviorStore(t))
 
 	tests := []struct {
 		name    string
@@ -57,7 +75,7 @@ func TestServiceCreateWithCustomBounds(t *testing.T) {
 	// Test and e2e environments prove expiry in seconds by overriding the
 	// bounds (GRANT_MIN_TTL); production keeps the locked defaults.
 	bounds := Bounds{Min: 2 * time.Second, Max: 5 * time.Minute, Default: 2 * time.Second}
-	svc := NewServiceWithBounds(NewMemStore(), bounds)
+	svc := NewServiceWithBounds(newBehaviorStore(t), bounds)
 
 	t.Run("the locked defaults no longer apply", func(t *testing.T) {
 		if _, err := svc.Create(context.Background(), CreateInput{VenueID: "v-001", Subject: "renter-1", TTL: 8 * time.Hour}, base); !errors.Is(err, ErrInvalidTTL) {
@@ -83,7 +101,7 @@ func TestServiceCreateWithCustomBounds(t *testing.T) {
 }
 
 func TestServiceResolveExpiry(t *testing.T) {
-	svc := NewService(NewMemStore())
+	svc := NewService(newBehaviorStore(t))
 
 	g, err := svc.Create(context.Background(), CreateInput{VenueID: "v-001", Subject: "renter-1", TTL: MinTTL}, base)
 	if err != nil {
@@ -119,7 +137,7 @@ func TestServiceResolveExpiry(t *testing.T) {
 }
 
 func TestServiceResolveRevocation(t *testing.T) {
-	svc := NewService(NewMemStore())
+	svc := NewService(newBehaviorStore(t))
 
 	g, err := svc.Create(context.Background(), CreateInput{VenueID: "v-001", Subject: "renter-1", TTL: MaxTTL}, base)
 	if err != nil {
@@ -169,7 +187,7 @@ func TestServiceResolveRevocation(t *testing.T) {
 }
 
 func TestCreateMintsUniqueTokensAndIDs(t *testing.T) {
-	svc := NewService(NewMemStore())
+	svc := NewService(newBehaviorStore(t))
 
 	const n = 500
 	tokens := make(map[string]bool, n)
@@ -200,7 +218,7 @@ func TestCreateMintsUniqueTokensAndIDs(t *testing.T) {
 }
 
 func TestListForVenueScopesByVenue(t *testing.T) {
-	svc := NewService(NewMemStore())
+	svc := NewService(newBehaviorStore(t))
 	// Two grants for venue A, one for venue B.
 	for _, in := range []CreateInput{
 		{VenueID: "v-001", Subject: "renter-1", TTL: MinTTL},
@@ -235,7 +253,7 @@ func TestListForVenueScopesByVenue(t *testing.T) {
 }
 
 func TestMemStoreReturnedGrantsAreCopies(t *testing.T) {
-	svc := NewService(NewMemStore())
+	svc := NewService(newBehaviorStore(t))
 	g, err := svc.Create(context.Background(), CreateInput{VenueID: "v-001", Subject: "renter-1", TTL: MinTTL}, base)
 	if err != nil {
 		t.Fatalf("Create: %v", err)

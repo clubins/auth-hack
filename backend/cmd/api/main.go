@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -21,12 +22,63 @@ import (
 	"github.com/clubins/auth-hack/backend/internal/auth"
 	"github.com/clubins/auth-hack/backend/internal/config"
 	"github.com/clubins/auth-hack/backend/internal/grants"
+	"github.com/clubins/auth-hack/backend/internal/pgdb"
 	"github.com/clubins/auth-hack/backend/internal/server"
 	"github.com/clubins/auth-hack/backend/internal/venues"
 )
 
 // shutdownTimeout bounds the graceful drain after SIGTERM/SIGINT.
 const shutdownTimeout = 10 * time.Second
+
+// openStores picks the store backends. DATABASE_URL set means Postgres:
+// the API migrates its own schema (internal/pgdb) into the DSN's database
+// and every store persists across restarts — the fix for "restart drops
+// grants". Unset keeps the in-memory stores, the historic default: seeded
+// sample data, dropped on restart. Either way the store types flow into
+// the server through the same interfaces; nothing else changes. The
+// returned close func releases the database pool, if any.
+func openStores(ctx context.Context, cfg config.Config, logger *slog.Logger) (venues.Store, venues.ReadingsStore, grants.Store, func(), error) {
+	if cfg.DatabaseURL == "" {
+		logger.Info("stores: in-memory (set DATABASE_URL for Postgres persistence)")
+		return venues.NewMemStore(venues.DefaultSeed()),
+			venues.NewReadingsMemStore(venues.DefaultReadingsSeed()),
+			grants.NewMemStore(),
+			func() {}, nil
+	}
+
+	pool, err := pgdb.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("stores postgres: %w", err)
+	}
+	if err := pgdb.Migrate(ctx, pool); err != nil {
+		pool.Close()
+		return nil, nil, nil, nil, fmt.Errorf("stores postgres: %w", err)
+	}
+	store, err := venues.NewPgStore(pool, venues.DefaultSeed())
+	if err != nil {
+		pool.Close()
+		return nil, nil, nil, nil, fmt.Errorf("stores postgres: %w", err)
+	}
+	readingsStore, err := venues.NewPgReadingsStore(pool, venues.DefaultReadingsSeed())
+	if err != nil {
+		pool.Close()
+		return nil, nil, nil, nil, fmt.Errorf("stores postgres: %w", err)
+	}
+	logger.Info("stores: postgres",
+		slog.String("database_url", redactedDSN(cfg.DatabaseURL)))
+	return store, readingsStore, grants.NewPgStore(pool), pool.Close, nil
+}
+
+// redactedDSN strips the password from a postgres:// DSN for log output.
+func redactedDSN(dsn string) string {
+	if u, err := url.Parse(dsn); err == nil && u.User != nil {
+		if _, has := u.User.Password(); has {
+			u.User = url.UserPassword(u.User.Username(), "REDACTED")
+		}
+		return u.String()
+	}
+	return dsn
+}
 
 func main() {
 	if err := run(os.Stdout); err != nil {
@@ -44,9 +96,11 @@ func run(out io.Writer) error {
 	logger := slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(logger)
 
-	store := venues.NewMemStore(venues.DefaultSeed())
-	readingsStore := venues.NewReadingsMemStore(venues.DefaultReadingsSeed())
-	grantStore := grants.NewMemStore()
+	store, readingsStore, grantStore, closeStores, err := openStores(context.Background(), cfg, logger)
+	if err != nil {
+		return err
+	}
+	defer closeStores()
 
 	// Grant TTL bounds come from config (validated at parse time). The
 	// default is the product's locked 8h–24h window; GRANT_MIN_TTL exists

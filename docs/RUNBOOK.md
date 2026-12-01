@@ -178,6 +178,9 @@ from; the SOPS scaffold today carries only the Logto database env
 - Everything else in the authenticated path is proven over real HTTP
   (Phase B) and in unit tests — RS256 verification, the negative paths, the
   grant lifecycle.
-- All API stores are in-memory; restarts drop grants and reset sample data.
+- Stores run in-memory or Postgres-backed behind one contract: the compose
+  stack boots the API against its own `backend-postgres` (grants survive
+  restarts, sample data seeds idempotently); `DATABASE_URL=""` switches
+  back to in-memory, which resets on restart as before.
 - The NixOS modules are prod-shaped but unevaluated in CI (no Nix runner
   yet); `scripts/check-nix.sh` parse-checks them wherever Nix is available.
