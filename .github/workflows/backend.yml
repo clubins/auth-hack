@@ -18,12 +18,36 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      postgres:
+        # The Postgres-backed store tests run the same behavior suite as
+        # the in-memory stores against this container (TEST_POSTGRES_DSN
+        # below). Same major the local compose stack uses
+        # (infra/docker-compose.yml). The service user is a superuser, so
+        # the tests can create one throwaway database per test.
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: authhack_test
+          POSTGRES_USER: clubins
+          POSTGRES_PASSWORD: ci-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U clubins -d authhack_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: stable
       - run: go test ./...
+        env:
+          # Set: the store integration tests fail loudly when Postgres is
+          # down instead of skipping. Unset locally, the Postgres-backed
+          # tests skip and the in-memory suite still runs.
+          TEST_POSTGRES_DSN: postgres://clubins:ci-test-password@localhost:5432/postgres?sslmode=disable
       - uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7
         with:
           working-directory: backend

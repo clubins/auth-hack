@@ -13,12 +13,14 @@ Everything speaks standard OIDC — discovery, JWKS, RS256, code + PKCE — and
 the Go API carries no SDK coupling to Logto: it validates tokens like any
 third party would, which keeps the issuer swappable.
 
-**Status.** Complete through the two-phase e2e smoke. Two limits are stated
-up front rather than discovered later: all API stores are in-memory (this is
-a reference, not a service), and a token issued by a *real* Logto has not
-yet been proven accepted by the backend end to end — that proof lands as
-soon as the one-time bootstrap in the [runbook](docs/RUNBOOK.md) is done.
-See the [architecture](docs/ARCHITECTURE.md) for both.
+**Status.** Complete through the two-phase e2e smoke. One limit is stated
+up front rather than discovered later: a token issued by a *real* Logto has
+not yet been proven accepted by the backend end to end — that proof lands
+as soon as the one-time bootstrap in the [runbook](docs/RUNBOOK.md) is done.
+The store layer is no longer the other limit it once was: the stores exist
+in-memory and Postgres-backed behind one contract, `DATABASE_URL` picks the
+backend, and the compose stack boots the API against its own Postgres.
+See the [architecture](docs/ARCHITECTURE.md) for details.
 
 ## Quickstart (local stack)
 

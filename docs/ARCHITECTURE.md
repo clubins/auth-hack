@@ -179,11 +179,13 @@ it expires even though the row still exists. Revocation takes precedence
 over expiry when both apply; revoking is idempotent and keeps the first
 timestamp; a revoked grant's next venue read is 410.
 
-**Storage — an explicit reference limitation.** All three stores (venues,
-readings, grants) are in-memory, seeded at boot with sample venues
-`v-001` and `v-002`. A restart drops every grant — renter access ends with
-the process — and resets sample data. The store interfaces are the seam a
-Postgres implementation plugs into; none exists in this repo yet.
+**Storage — two backends behind one contract.** All three stores (venues,
+readings, grants) exist twice behind the same interfaces: in-memory
+(boot-seeded with sample venues `v-001`–`v-003`, dropped on restart) and
+Postgres-backed (`PgStore`/`PgReadingsStore`, schema owned by
+`internal/pgdb` and migrated on boot). `DATABASE_URL` selects the backend —
+set, grants survive restarts; unset keeps the in-memory default. The API
+never touches Logto's database; its schema lives in its own.
 
 ## Configuration
 

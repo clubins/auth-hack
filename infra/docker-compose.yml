@@ -37,6 +37,24 @@ services:
       retries: 12
       start_period: 5s
 
+  backend-postgres:
+    image: postgres:16-alpine
+    # Deliberately a separate service (and volume, database, role) from the
+    # logto postgres above: the API's stores and Logto's identity data
+    # share nothing — not credentials, not schemas, not failure domains.
+    environment:
+      POSTGRES_DB: authhack
+      POSTGRES_USER: authhack
+      POSTGRES_PASSWORD: ${BACKEND_DB_PASSWORD:?set BACKEND_DB_PASSWORD in infra/.env}
+    volumes:
+      - backend-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U authhack -d authhack"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+
   logto:
     image: svhd/logto:1.45.0
     depends_on:
@@ -107,3 +125,4 @@ services:
 
 volumes:
   logto-pgdata:
+  backend-pgdata:
